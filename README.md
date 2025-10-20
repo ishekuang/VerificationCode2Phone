@@ -107,7 +107,41 @@ python app.py
 }
 ```
 
-#### 2. 验证验证码
+#### 2. 获取验证码内容
+
+**URL**: `/api/get-verification-code`
+**方法**: `GET` 或 `POST`
+
+**GET请求参数**:
+- `phone_number`: 手机号码
+
+**POST请求体**:
+```json
+{
+  "phone_number": "13800138000"
+}
+```
+
+**成功响应**:
+
+```json
+{
+  "success": true,
+  "message": "获取验证码成功",
+  "verification_code": "123456"
+}
+```
+
+**失败响应**:
+
+```json
+{
+  "success": false,
+  "message": "验证码不存在或已过期"
+}
+```
+
+#### 3. 验证验证码
 
 **URL**: `/api/verify-code`
 **方法**: `POST`
@@ -135,8 +169,7 @@ python app.py
 {
   "success": false,
   "message": "错误信息"
-}
-```
+}```
 
 ## 集成短信服务
 

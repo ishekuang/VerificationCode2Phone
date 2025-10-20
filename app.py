@@ -165,6 +165,55 @@ def send_verification_code():
         }), 500
 
 
+@app.route('/api/get-verification-code', methods=['GET', 'POST'])
+def get_verification_code():
+    """获取验证码内容的API接口"""
+    try:
+        # 支持GET和POST两种请求方式
+        if request.method == 'GET':
+            phone_number = request.args.get('phone_number')
+        else:
+            data = request.get_json()
+            phone_number = data.get('phone_number') if data else None
+        
+        if not phone_number:
+            return jsonify({
+                'success': False,
+                'message': '请提供手机号码'
+            }), 400
+        
+        # 验证手机号格式
+        if not phone_number.isdigit() or len(phone_number) != 11:
+            return jsonify({
+                'success': False,
+                'message': '请提供有效的手机号码'
+            }), 400
+        
+        # 从存储中获取验证码
+        key = f"verification_code:{phone_number}"
+        stored_code = redis_client.get(key)
+        
+        if stored_code is None:
+            return jsonify({
+                'success': False,
+                'message': '验证码不存在或已过期'
+            }), 404
+        
+        logger.info(f"获取手机号 {phone_number} 的验证码")
+        return jsonify({
+            'success': True,
+            'message': '获取验证码成功',
+            'verification_code': stored_code
+        }), 200
+    
+    except Exception as e:
+        logger.error(f"获取验证码时出错: {str(e)}")
+        return jsonify({
+            'success': False,
+            'message': f'服务器内部错误: {str(e)}'
+        }), 500
+
+
 @app.route('/api/verify-code', methods=['POST'])
 def verify_code():
     """验证验证码的API接口"""
@@ -190,7 +239,8 @@ def verify_code():
                 'message': '验证码已过期或不存在'
             }), 400
         
-        if stored_code.decode('utf-8') == code:
+        # 由于redis_client配置了decode_responses=True，不需要再解码
+        if stored_code == code:
             # 验证成功后删除验证码
             redis_client.delete(key)
             return jsonify({
