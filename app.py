@@ -69,6 +69,9 @@ SMS_API_KEY = os.getenv('SMS_API_KEY')
 SMS_API_SECRET = os.getenv('SMS_API_SECRET')
 SMS_SIGNATURE = os.getenv('SMS_SIGNATURE')
 SMS_TEMPLATE_ID = os.getenv('SMS_TEMPLATE_ID')
+# 新增：短信提供商与区域配置（默认使用阿里云）
+SMS_PROVIDER = os.getenv('SMS_PROVIDER', 'aliyun')
+ALIYUN_REGION_ID = os.getenv('ALIYUN_REGION_ID', 'cn-hangzhou')
 
 
 def generate_verification_code(length=CODE_LENGTH):
@@ -78,24 +81,100 @@ def generate_verification_code(length=CODE_LENGTH):
 
 
 def send_sms(phone_number, verification_code):
-    """发送短信验证码
-    
-    注意：这是一个模拟实现，实际项目中需要集成真实的短信服务API
-    例如阿里云短信服务、腾讯云短信服务等
-    """
+    """发送短信验证码（优先使用阿里云 Tea SDK，失败回退旧SDK）"""
     try:
-        # 模拟短信发送，实际应用中替换为真实的短信API调用
-        print(f"[模拟] 向 {phone_number} 发送验证码: {verification_code}")
-        
-        # 实际的短信API调用示例
-        # 这里只是一个占位，需要根据具体使用的短信服务提供商进行实现
-        # response = sms_client.send(phone_number, SMS_TEMPLATE_ID, {
-        #     'code': verification_code
-        # })
-        
-        return True, "验证码发送成功"
+        if SMS_PROVIDER.lower() == 'aliyun':
+            # 优先使用阿里云 Tea SDK (Dysmsapi 20170525)
+            try:
+                from alibabacloud_dysmsapi20170525.client import Client as DysmsClient
+                from alibabacloud_credentials.client import Client as CredentialClient
+                from alibabacloud_tea_openapi import models as open_api_models
+                from alibabacloud_dysmsapi20170525 import models as dys_models
+                from alibabacloud_tea_util import models as util_models
+            except ImportError:
+                dysms_tea_available = False
+            else:
+                dysms_tea_available = True
+            
+            if dysms_tea_available:
+                # 使用 Credentials 默认凭据链（更安全）。若失败且提供了 AK，则使用 AK。
+                client = None
+                try:
+                    credential = CredentialClient()
+                    config = open_api_models.Config(credential=credential)
+                    config.endpoint = 'dysmsapi.aliyuncs.com'
+                    client = DysmsClient(config)
+                except Exception:
+                    if SMS_API_KEY and SMS_API_SECRET:
+                        config = open_api_models.Config(
+                            access_key_id=SMS_API_KEY,
+                            access_key_secret=SMS_API_SECRET,
+                        )
+                        config.endpoint = 'dysmsapi.aliyuncs.com'
+                        client = DysmsClient(config)
+                if client is None:
+                    return False, '无法初始化阿里云凭据，请配置凭据链或设置AccessKey'
+                # 构造请求
+                req = dys_models.SendSmsRequest(
+                    phone_numbers=phone_number,
+                    sign_name=SMS_SIGNATURE,
+                    template_code=SMS_TEMPLATE_ID,
+                    template_param=json.dumps({"code": verification_code})
+                )
+                try:
+                    resp = client.send_sms_with_options(req, util_models.RuntimeOptions())
+                    body = getattr(resp, 'body', None) or {}
+                    code = getattr(body, 'code', None) if hasattr(body, 'code') else (body.get('Code') if isinstance(body, dict) else None)
+                    message = getattr(body, 'message', None) if hasattr(body, 'message') else (body.get('Message') if isinstance(body, dict) else None)
+                    if code == 'OK':
+                        return True, '验证码发送成功'
+                    else:
+                        logger.error(f"阿里云短信失败: Code={code}, Message={message}")
+                        return False, f"发送失败: {message or '未知错误'}"
+                except Exception as e:
+                    logger.error(f"阿里云短信发送异常: {str(e)}")
+                    return False, f"发送失败: {str(e)}"
+            
+            # 回退至旧版SDK (CommonRequest 2017-05-25)
+            try:
+                from aliyunsdkcore.client import AcsClient
+                from aliyunsdkcore.request import CommonRequest
+            except ImportError:
+                # 依赖不可用时给出提示
+                return False, "未安装阿里云SDK，请安装: alibabacloud_dysmsapi20170525, alibabacloud_credentials, alibabacloud_tea_openapi, alibabacloud_tea_util 或 aliyun-python-sdk-core, aliyun-python-sdk-dysmsapi"
+            if not all([SMS_API_KEY, SMS_API_SECRET, SMS_SIGNATURE, SMS_TEMPLATE_ID]):
+                return False, "短信服务配置缺失，请设置 SMS_API_KEY/SMS_API_SECRET/SMS_SIGNATURE/SMS_TEMPLATE_ID"
+            try:
+                client = AcsClient(SMS_API_KEY, SMS_API_SECRET, ALIYUN_REGION_ID)
+                request = CommonRequest()
+                request.set_accept_format('json')
+                request.set_domain('dysmsapi.aliyuncs.com')
+                request.set_method('POST')
+                request.set_protocol_type('https')
+                request.set_version('2017-05-25')
+                request.set_action_name('SendSms')
+                request.add_query_param('PhoneNumbers', phone_number)
+                request.add_query_param('SignName', SMS_SIGNATURE)
+                request.add_query_param('TemplateCode', SMS_TEMPLATE_ID)
+                request.add_query_param('TemplateParam', json.dumps({"code": verification_code}))
+                response = client.do_action_with_exception(request)
+                payload = response.decode('utf-8') if isinstance(response, (bytes, bytearray)) else response
+                result = json.loads(payload)
+                if result.get('Code') == 'OK':
+                    return True, "验证码发送成功"
+                else:
+                    msg = result.get('Message', '未知错误')
+                    logger.error(f"阿里云短信发送失败: Code={result.get('Code')}, Message={msg}")
+                    return False, f"发送失败: {msg}"
+            except Exception as e:
+                logger.error(f"阿里云短信发送异常: {str(e)}")
+                return False, f"发送失败: {str(e)}"
+        else:
+            # 模拟短信发送（开发/测试环境）
+            print(f"[模拟] 向 {phone_number} 发送验证码: {verification_code}")
+            return True, "验证码发送成功（模拟）"
     except Exception as e:
-        print(f"发送短信失败: {str(e)}")
+        logger.error(f"发送短信失败: {str(e)}")
         return False, f"发送失败: {str(e)}"
 
 

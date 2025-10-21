@@ -1,5 +1,15 @@
-flask==2.3.2
-pytest==7.3.1
-pytest-cov==4.1.0
-python-dotenv==1.0.0
-redis==4.6.0
+flask==2.2.5
+sqlalchemy==1.4.52
+redis==5.0.1
+python-dotenv==1.0.1
+requests==2.32.3
+
+# 阿里云短信（Tea SDK 优先，旧版SDK作为回退）
+alibabacloud_dysmsapi20170525==2.0.24
+alibabacloud_credentials==0.3.9
+alibabacloud_tea_openapi==0.3.8
+alibabacloud_tea_util==0.3.11
+
+# 旧版SDK（若 Tea SDK 安装受限时回退使用）
+aliyun-python-sdk-core==2.13.36
+aliyun-python-sdk-dysmsapi==2.1.2

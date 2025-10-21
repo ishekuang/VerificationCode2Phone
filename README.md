@@ -179,9 +179,25 @@ python app.py
 2. 在 `.env` 文件中配置相关参数
 3. 修改 `app.py` 中的 `send_sms` 函数，实现具体的API调用
 
-以阿里云短信服务为例，集成代码可能如下：
+## 阿里云短信配置
+- 设置环境变量：
+  - `SMS_PROVIDER=aliyun`
+  - `SMS_API_KEY`（AccessKeyId）
+  - `SMS_API_SECRET`（AccessKeySecret）
+  - `SMS_SIGNATURE`（短信签名）
+  - `SMS_TEMPLATE_ID`（短信模板Code）
+  - `ALIYUN_REGION_ID=cn-hangzhou`（默认）
+- 安装依赖：`python -m pip install aliyun-python-sdk-core aliyun-python-sdk-dysmsapi`
+- 启动服务后，调用 `POST /api/send-verification-code` 即会通过阿里云发送验证码。
 
-```python
+### 兼容与回退
+- 如果 `SMS_PROVIDER!=aliyun` 或缺少依赖/配置，将自动使用模拟发送（仅用于开发）。
+- 生产环境请务必配置完整并确保依赖已安装。
+
+### 常见问题
+- 依赖安装失败：使用 `python -m pip install -r requirements.txt` 或逐包安装。
+- 返回非 `OK`：检查签名、模板、模板变量与审核状态；确认手机号格式与国内/国际短信开通情况。
+- 频率限制：服务内置每号码60秒冷却；可在 Redis 中调整或扩展限流策略。
 def send_sms(phone_number, verification_code):
     """使用阿里云短信服务发送验证码"""
     from aliyunsdkcore.client import AcsClient
@@ -210,8 +226,6 @@ def send_sms(phone_number, verification_code):
     except Exception as e:
         print(f"发送短信失败: {str(e)}")
         return False, f"发送失败: {str(e)}"
-```
-
 ## 部署说明
 
 在生产环境中部署时，建议：
